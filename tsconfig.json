@@ -22,6 +22,7 @@
         "allowedUnstableApis": [
           "effect/Arbitrary",
           "@effect/platform-node",
+          "@effect/platform-node-shared/NodeCrypto",
           "effect/FileSystem",
           "effect/process/ChildProcess",
           "effect/process/ChildProcessSpawner",

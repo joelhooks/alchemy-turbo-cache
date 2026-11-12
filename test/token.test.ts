@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { AlchemyContext } from "alchemy/AlchemyContext";
 import { CredentialsUnavailable } from "alchemy/Auth/Resolve";
@@ -57,7 +57,12 @@ it.effect("missing credentials name the required variable without blaming the st
       dotAlchemy: ".alchemy",
       updateStateStore: true,
     }),
-    Effect.provide(Interaction.layerNonInteractive().pipe(Layer.provideMerge(NodeServices.layer))),
+    Effect.provide(
+      Interaction.layerNonInteractive().pipe(
+        Layer.provideMerge(NodeServices.layer),
+        Layer.merge(NodeCrypto.layerSecureRandom),
+      ),
+    ),
     Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromUnknown({})),
   ),
 );
