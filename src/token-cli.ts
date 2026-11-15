@@ -9,6 +9,7 @@ import { handoffToken, TokenHandoffError } from "./token.js";
 
 const Flags = Schema.Struct({
   "--prefix": Schema.NonEmptyString,
+  "--role": Schema.Literals(["reader", "writer"]),
   "--stack": Schema.NonEmptyString,
   "--stage": Schema.NonEmptyString,
   "--state-store": Schema.NonEmptyString,
@@ -20,16 +21,22 @@ const main = Effect.gen(function* tokenMain() {
   const args = process.argv.slice(2);
   const separator = args.indexOf("--");
   const flags = args.slice(0, separator);
+  if (!flags.includes("--role")) {
+    flags.push("--role", "writer");
+  }
   const command = args[separator + 1];
   const names = Object.keys(Flags.fields);
   if (
-    separator !== 12 ||
+    flags.length !== 14 ||
+    separator === -1 ||
     command === undefined ||
-    names.some((name) => !flags.some((flag, index) => index % 2 === 0 && flag === name))
+    names.some(
+      (name) => flags.filter((flag, index) => index % 2 === 0 && flag === name).length !== 1,
+    )
   ) {
     return yield* new TokenHandoffError({
       message:
-        "The token handoff arguments are invalid. Stack identity and receiver must be explicit. Fix: pass --stack, --stage, --state-store, --prefix, --teams, --team, then -- <command> [args].",
+        "The token handoff arguments are invalid. Stack identity and receiver must be explicit. Fix: pass --stack, --stage, --state-store, --prefix, --teams, --team, optionally --role reader|writer, then -- <command> [args].",
     });
   }
   const parsed = yield* Schema.decodeUnknownEffect(Flags)(
@@ -56,6 +63,7 @@ const main = Effect.gen(function* tokenMain() {
       args: args.slice(separator + 2),
       command,
       resourceNamePrefix: parsed["--prefix"],
+      role: parsed["--role"],
       team: parsed["--team"],
       teams: parsed["--teams"].split(","),
     },

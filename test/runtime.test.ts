@@ -2,11 +2,12 @@ import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as Test from "@alchemy.run/test/Vitest";
 import { expect } from "@effect/vitest";
 import * as State from "alchemy/State";
-import { Arbitrary, Effect, FileSystem, Ref, Schema } from "effect";
+import { Arbitrary, Effect, FileSystem, Ref, Schema, Stream } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import TurboCache from "./fixtures/cartridge.js";
+import ReaderCache from "./fixtures/readers.js";
 import { handoffToken } from "../src/token.js";
 import CacheFixture from "./fixtures/worker.js";
 
@@ -73,12 +74,12 @@ test.provider(
             const put = yield* request(alpha, "PUT", "test-only-alpha", payload, duration);
 
             expect(put.status).toBe(200);
-            const get = yield* request(alpha, "GET", "test-only-alpha");
+            const get = yield* request(alpha, "GET", "test-only-alpha-reader");
             expect(get.status).toBe(200);
             expect(new Uint8Array(yield* get.arrayBuffer)).toEqual(payload);
             expect(get.headers["x-artifact-duration"]).toBe(String(duration));
             expect(get.headers["x-artifact-tag"]).toBe("test-signature");
-            const head = yield* request(alpha, "HEAD", "test-only-alpha");
+            const head = yield* request(alpha, "HEAD", "test-only-alpha-reader");
             expect(head.status).toBe(get.status);
             expect(head.headers["content-length"]).toBe(String(payload.length));
             expect(head.headers["x-artifact-duration"]).toBe(get.headers["x-artifact-duration"]);
@@ -87,7 +88,7 @@ test.provider(
             const query = yield* request(
               new URL("/v8/artifacts?slug=alpha", origin),
               "POST",
-              "test-only-alpha",
+              "test-only-alpha-reader",
               new TextEncoder().encode(JSON.stringify({ hashes: [`${id}-${hash.toString(16)}`] })),
             );
             expect(yield* query.json).toEqual({
@@ -119,6 +120,47 @@ test.provider(
               auth.search = "?slug=unknown";
               expect((yield* request(auth, method, "test-only-alpha")).status).toBe(403);
             }
+
+            expect((yield* request(beta, "GET", "test-only-beta-reader")).status).toBe(200);
+            expect(
+              (yield* request(
+                new URL(`${path}-missing?slug=beta`, origin),
+                "GET",
+                "test-only-beta-reader",
+              )).status,
+            ).toBe(404);
+            for (const [method, endpoint] of [
+              ["PUT", path],
+              ["POST", "/v8/artifacts/events"],
+            ] as const) {
+              const proof = new URL(`/auth-proof${endpoint}?slug=alpha`, origin);
+              expect(
+                (yield* request(proof, method, "test-only-alpha-reader", payload)).status,
+              ).toBe(403);
+            }
+            for (const [method, endpoint] of [
+              ["GET", path],
+              ["HEAD", path],
+              ["PUT", path],
+              ["GET", "/v8/artifacts/status"],
+              ["POST", "/v8/artifacts"],
+              ["POST", "/v8/artifacts/events"],
+            ] as const) {
+              expect(
+                (yield* request(
+                  new URL(`/auth-proof${endpoint}?slug=beta`, origin),
+                  method,
+                  "test-only-alpha-reader",
+                )).status,
+              ).toBe(403);
+            }
+            expect(
+              (yield* request(
+                new URL("/v8/artifacts/status?slug=alpha", origin),
+                "GET",
+                "test-only-alpha-reader",
+              )).status,
+            ).toBe(200);
 
             return true;
           }).pipe(Effect.scoped, Effect.orDie),
@@ -203,6 +245,7 @@ test.provider(
       yield* fs.writeFileString(
         `${directory}/turbo.json`,
         JSON.stringify({
+          remoteCache: { signature: true },
           tasks: { build: { inputs: ["build.cjs"], outputs: ["out.txt"] } },
         }),
       );
@@ -214,28 +257,47 @@ test.provider(
       const turbo = new URL("../node_modules/turbo/bin/turbo", import.meta.url).pathname;
 
       const run = (cache: string, overrides: Readonly<Record<string, string>> = {}) =>
-        spawner.string(
-          ChildProcess.make(
-            process.execPath,
-            [turbo, "run", "build", "--cache-dir", `${directory}/${cache}`, "--summarize"],
-            {
-              cwd: directory,
-              env: {
-                TURBO_API: origin,
-                TURBO_CACHE: "local:rw,remote:rw",
-                TURBO_TEAM: "alpha",
-                TURBO_TELEMETRY_DISABLED: "1",
-                TURBO_TOKEN: "test-only-alpha",
-                ...overrides,
+        Effect.gen(function* runTurbo() {
+          const child = yield* spawner.spawn(
+            ChildProcess.make(
+              process.execPath,
+              [turbo, "run", "build", "--cache-dir", `${directory}/${cache}`, "--summarize"],
+              {
+                cwd: directory,
+                env: {
+                  TURBO_API: origin,
+                  TURBO_CACHE: "local:rw,remote:rw",
+                  TURBO_REMOTE_CACHE_SIGNATURE_KEY: "test-only-signing-key-at-least-32-bytes",
+                  TURBO_TEAM: "alpha",
+                  TURBO_TELEMETRY_DISABLED: "1",
+                  TURBO_TOKEN: "test-only-alpha",
+                  ...overrides,
+                },
+                extendEnv: true,
               },
-              extendEnv: true,
-            },
-          ),
-        );
+            ),
+          );
+          const output = yield* child.all.pipe(Stream.decodeText(), Stream.mkString);
+          expect(yield* child.exitCode).toBe(0);
+          return output;
+        });
 
       expect(yield* run("first-cache")).toContain("0 cached, 1 total");
       yield* fs.remove(`${directory}/out.txt`);
-      expect(yield* run("second-cache")).toContain("1 cached, 1 total");
+      expect(
+        yield* run("wrong-key", {
+          TURBO_CACHE: "remote:r",
+          TURBO_REMOTE_CACHE_SIGNATURE_KEY: "test-only-wrong-signing-key-at-least-32-bytes",
+          TURBO_TOKEN: "test-only-alpha-reader",
+        }),
+      ).toContain("0 cached, 1 total");
+      yield* fs.remove(`${directory}/out.txt`);
+      expect(
+        yield* run("second-cache", {
+          TURBO_CACHE: "remote:r",
+          TURBO_TOKEN: "test-only-alpha-reader",
+        }),
+      ).toContain("1 cached, 1 total");
       expect(yield* fs.readFileString(`${directory}/out.txt`)).toBe("built");
       const summaries = yield* fs.readDirectory(`${directory}/.turbo/runs`);
 
@@ -244,6 +306,28 @@ test.provider(
       );
 
       expect(sources.some((text) => text.includes('"source": "REMOTE"'))).toBe(true);
+      yield* fs.writeFileString(
+        `${directory}/build.cjs`,
+        "require('node:fs').writeFileSync('out.txt', 'reader-built')\n",
+      );
+      expect(
+        yield* run("reader-miss", {
+          TURBO_CACHE: "remote:r",
+          TURBO_TOKEN: "test-only-alpha-reader",
+        }),
+      ).toContain("0 cached, 1 total");
+      expect(yield* run("writer-probe", { TURBO_CACHE: "remote:r" })).toContain(
+        "0 cached, 1 total",
+      );
+      expect(
+        yield* run("reader-write-attempt", {
+          TURBO_CACHE: "remote:w",
+          TURBO_TOKEN: "test-only-alpha-reader",
+        }),
+      ).toContain("403");
+      expect(yield* run("writer-probe-after-refusal", { TURBO_CACHE: "remote:r" })).toContain(
+        "0 cached, 1 total",
+      );
       expect(yield* run("second-cache", { TURBO_CACHE: "local:w,remote:w" })).toContain(
         "0 cached, 1 total",
       );
@@ -290,6 +374,40 @@ test.provider(
 
       expect(values.TURBO_API).toBe(new URL(deployment.url ?? "").origin);
       expect(values.TURBO_TEAM).toBe("rat-stack");
+
+      const previousWriter = yield* state.get({
+        fqn: "TurboCacheFoundation/TurboCacheToken-rat-stack",
+        stack: stack.name,
+        stage: stack.stage,
+      });
+      // @effect-diagnostics-next-line anyUnknownInErrorContext:off -- Upstream ScratchStack.deploy erases its provider error type; the local test boundary turns it into a defect.
+      yield* Effect.orDie(stack.deploy(ReaderCache));
+      const readerFqns = yield* state.list({ stack: stack.name, stage: stack.stage });
+      expect(readerFqns.toSorted()).toEqual(
+        [...fqns, "TurboCacheFoundation/TurboCacheReaderToken-rat-stack"].toSorted(),
+      );
+      expect(
+        yield* state.get({
+          fqn: "TurboCacheFoundation/TurboCacheToken-rat-stack",
+          stack: stack.name,
+          stage: stack.stage,
+        }),
+      ).toEqual(previousWriter);
+      yield* handoffToken(
+        (fqn) => state.get({ fqn, stack: stack.name, stage: stack.stage }).pipe(Effect.orDie),
+        {
+          args: [
+            "-e",
+            "let input=''; process.stdin.on('data',x=>input+=x); process.stdin.on('end',async()=>{ const response=await fetch(process.argv[1]+'/v8/artifacts/probe?slug=rat-stack',{method:'PUT',headers:{authorization:'Bearer '+input,'content-length':'0'}}); process.exit(response.status===403?0:2); });",
+            deployment.url ?? "",
+          ],
+          command: process.execPath,
+          resourceNamePrefix: "TurboCache",
+          role: "reader",
+          team: "rat-stack",
+          teams: ["rat-stack"],
+        },
+      );
 
       return values;
     }),

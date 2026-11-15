@@ -1,6 +1,6 @@
 {
   "name": "alchemy-turbo-cache",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "description": "A team-isolated Turbo remote cache cartridge for Alchemy",
   "license": "MIT",

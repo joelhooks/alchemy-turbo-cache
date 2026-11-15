@@ -40,15 +40,22 @@ export const turboCache = (options: TurboCacheOptions) => {
     const bind = yield* Cloudflare.R2.ReadWriteBucket;
     const storage = yield* bind(resource);
     const credentials = yield* Effect.all(
-      options.teams.map((team) =>
-        Effect.gen(function* resolveCredential() {
-          const secret = yield* Random(tokenId(options, team)).pipe(
-            retainInStage,
-            Namespace.set(foundationId(options)),
-          );
-          const token = yield* secret.text;
-          return { team, token };
-        }),
+      options.teams.flatMap((team) =>
+        (
+          [
+            "writer",
+            ...(options.readers?.includes(team) === true ? ["reader" as const] : []),
+          ] as const
+        ).map((role) =>
+          Effect.gen(function* resolveCredential() {
+            const secret = yield* Random(tokenId(options, team, role)).pipe(
+              retainInStage,
+              Namespace.set(foundationId(options)),
+            );
+            const token = yield* secret.text;
+            return { role, team, token };
+          }),
+        ),
       ),
     );
     const handle = artifactHandler(storage, credentials);

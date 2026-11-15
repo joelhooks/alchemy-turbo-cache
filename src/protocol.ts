@@ -3,6 +3,7 @@ import type { ReadWriteBucketClient } from "@alchemy.run/cloudflare/R2/ReadWrite
 import { Effect, Option, Predicate, Redacted, Schema } from "effect";
 
 export interface TeamCredential {
+  readonly role?: "reader" | "writer";
   readonly team: string;
   readonly token: Effect.Effect<Redacted.Redacted>;
 }
@@ -51,7 +52,8 @@ const forbidden = () =>
     {
       error: {
         code: "forbidden",
-        message: "The credential does not authorize this team.",
+        message:
+          "The request is forbidden. The credential does not authorize this team or operation. Fix: use a credential with the required team and role.",
       },
     },
     { headers: { "cache-control": "no-store" }, status: 403 },
@@ -69,18 +71,19 @@ const authenticate = Effect.fn("TurboCache.authenticate")(function* authenticate
   const presented = yield* digest(bearer ?? "");
 
   const matches = yield* Effect.all(
-    credentials.map(({ team, token }) =>
+    credentials.map(({ role = "writer", team, token }) =>
       token.pipe(
         Effect.flatMap((value) => digest(Redacted.value(value))),
         Effect.map((expected) => ({
           matches: native.timingSafeEqual.call(crypto.subtle, expected, presented),
+          role,
           team,
         })),
       ),
     ),
   );
 
-  return bearer === undefined ? undefined : matches.find((candidate) => candidate.matches)?.team;
+  return bearer === undefined ? undefined : matches.find((candidate) => candidate.matches);
 });
 
 const queryArtifacts = Effect.fn("TurboCache.query")(function* queryArtifacts(
@@ -196,9 +199,9 @@ export const artifactHandler = (bucket: Storage, credentials: readonly TeamCrede
       return refusal(404);
     }
 
-    const authorizedTeam = yield* authenticate(request, credentials);
+    const credential = yield* authenticate(request, credentials);
 
-    if (authorizedTeam === undefined) {
+    if (credential === undefined) {
       return refusal(401);
     }
 
@@ -210,9 +213,13 @@ export const artifactHandler = (bucket: Storage, credentials: readonly TeamCrede
       slugs.length !== 1 ||
       team === undefined ||
       !validSegment(team) ||
-      authorizedTeam !== team ||
+      credential.team !== team ||
       url.searchParams.has("teamId")
     ) {
+      return forbidden();
+    }
+
+    if (credential.role === "reader" && (route.kind === "events" || request.method === "PUT")) {
       return forbidden();
     }
 

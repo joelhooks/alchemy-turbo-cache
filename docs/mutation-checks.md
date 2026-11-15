@@ -17,6 +17,20 @@ Each planted bug was tested in isolation and reverted. Every final mutation prod
 | Source diagnostics preserved     | Replace the source tag and message with a generic failure.                       | The source tag assertion failed.                                                   |
 | Credential fields excluded       | Serialize the whole source failure into the message.                             | The error included the fixture credential field.                                   |
 
+## Reader credentials (0.1.0)
+
+| Property                  | Planted bug                                                  | Observed failure                                                       |
+| ------------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------- |
+| Reader PUT refusal        | Check PATCH instead of PUT in the reader role guard.         | Reader PUT returned 400 instead of 403.                                |
+| Reader events refusal     | Remove events from the reader role guard.                    | Reader events returned 204 instead of 403.                             |
+| Reader team isolation     | Remove the credential-team comparison.                       | A cross-team reader reached the forbidden storage fixture.             |
+| Every credential compared | Compare only the first configured credential.                | The native comparison spy recorded one call instead of three.          |
+| Role-specific handoff     | Ignore the requested role when selecting the state resource. | Reader handoff failed because it requested the writer resource.        |
+| Signed reader remote hit  | Route reader artifact lookups to a missing key.              | The real Turbo reader reported zero cached tasks instead of one.       |
+| Stable reader identity    | Rename ReaderToken to ReaderTokenV2.                         | The deployed resource-fqn assertion found the renamed reader resource. |
+
+The comparison property generates bearer suffixes and checks writers, readers, bad bearers and missing bearers. Runtime properties run in workerd and use a storage fixture that dies if denied requests reach it. The signed real-Turbo seam also rejects a wrong signing key, reads a writer upload with a reader credential, checks reader misses leave no upload, and checks an explicit reader upload attempt reports 403 and leaves no artifact.
+
 ## Test repaired during extraction
 
 The inherited receiver-output test spied on the parent's JavaScript `process.stdout.write` and `process.stderr.write`. The stdout-inheritance mutation survived because a child's inherited file descriptor does not call those JavaScript methods.

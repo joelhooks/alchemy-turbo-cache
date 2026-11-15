@@ -1,7 +1,7 @@
 import { Effect, Option, Redacted, Schema, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-import type { CacheIdentity } from "./config.js";
+import type { CacheIdentity, TokenRole } from "./config.js";
 import { foundationId, tokenId, workerId } from "./config.js";
 
 const TokenRecord = Schema.Struct({
@@ -25,6 +25,7 @@ export class TokenHandoffError extends Schema.TaggedError<TokenHandoffError>()(
 export interface TokenHandoffOptions extends CacheIdentity {
   readonly teams: readonly string[];
   readonly team: string;
+  readonly role?: TokenRole;
   readonly command: string;
   readonly args: readonly string[];
 }
@@ -41,7 +42,7 @@ export const handoffToken = Effect.fn("TurboCache.handoffToken")(function* hando
   }
 
   const tokenRecord = Schema.decodeUnknownOption(TokenRecord)(
-    yield* read(`${foundationId(options)}/${tokenId(options, options.team)}`),
+    yield* read(`${foundationId(options)}/${tokenId(options, options.team, options.role)}`),
   );
 
   const workerRecord = Schema.decodeUnknownOption(WorkerRecord)(yield* read(workerId(options)));

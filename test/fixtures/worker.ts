@@ -25,6 +25,16 @@ export default class CacheFixture extends Cloudflare.Worker<CacheFixture>()(
         token: Effect.succeed(Redacted.make("test-only-alpha")),
       },
       { team: "beta", token: Effect.succeed(Redacted.make("test-only-beta")) },
+      {
+        role: "reader" as const,
+        team: "alpha",
+        token: Effect.succeed(Redacted.make("test-only-alpha-reader")),
+      },
+      {
+        role: "reader" as const,
+        team: "beta",
+        token: Effect.succeed(Redacted.make("test-only-beta-reader")),
+      },
     ];
 
     const handle = artifactHandler(storage, credentials);
