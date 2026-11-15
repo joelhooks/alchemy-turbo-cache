@@ -15,6 +15,12 @@ import { artifactHandler } from "./protocol.js";
 export type { TurboCacheOptions } from "./config.js";
 
 export const turboCache = (options: TurboCacheOptions) => {
+  if (options.readers?.some((team) => !options.teams.includes(team)) === true) {
+    throw new Error(
+      "The reader configuration is invalid. Every reader must name a configured team. Fix: add the team to teams or fix the name in readers.",
+    );
+  }
+
   const retainInStage =
     globalThis.__ALCHEMY_RUNTIME__ === true
       ? identity

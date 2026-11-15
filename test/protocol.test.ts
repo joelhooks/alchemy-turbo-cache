@@ -10,7 +10,7 @@ import { artifactHandler } from "../src/protocol.js";
 const storage = () => Effect.die("Authentication must precede storage");
 
 it.effect.prop(
-  "compares every configured digest for good, bad and absent bearers",
+  "compares every digest and allows readers exactly the accepted read-route pairs",
   { suffix: Schema.String },
   ({ suffix: raw }) =>
     Effect.gen(function* compareEveryCredential() {
@@ -79,6 +79,31 @@ it.effect.prop(
           ),
         );
         expect(response.status).toBe(403);
+      }
+      const readHandle = artifactHandler(
+        { get: () => Effect.succeed(null), head: () => Effect.succeed(null), put: storage },
+        credentials,
+      );
+      for (const [path, accepted] of [
+        ["artifact", { GET: 404, HEAD: 404, PUT: 403 }],
+        ["status", { GET: 200 }],
+        ["events", { POST: 403 }],
+        ["", { POST: 200 }],
+      ] as const) {
+        for (const method of ["GET", "HEAD", "POST", "PUT"] as const) {
+          const pair = Object.entries(accepted).find(([name]) => name === method);
+          const response = yield* readHandle(
+            new Request(
+              `https://cache.example.test/v8/artifacts${path === "" ? "" : `/${path}`}?slug=alpha`,
+              {
+                body: method === "POST" ? JSON.stringify({ hashes: [] }) : null,
+                headers: { authorization: `Bearer reader:${suffix}`, "content-length": "0" },
+                method,
+              },
+            ),
+          );
+          expect(response.status).toBe(pair?.[1] ?? 404);
+        }
       }
     }).pipe(Effect.provide(RuntimeContext.phantom), Effect.scoped),
 );

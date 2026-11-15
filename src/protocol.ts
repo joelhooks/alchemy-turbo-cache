@@ -219,7 +219,12 @@ export const artifactHandler = (bucket: Storage, credentials: readonly TeamCrede
       return forbidden();
     }
 
-    if (credential.role === "reader" && (route.kind === "events" || request.method === "PUT")) {
+    const readerAllowed =
+      (route.kind === "artifact" && ["GET", "HEAD"].includes(request.method)) ||
+      (route.kind === "status" && request.method === "GET") ||
+      (route.kind === "query" && request.method === "POST");
+
+    if (credential.role === "reader" && !readerAllowed) {
       return forbidden();
     }
 

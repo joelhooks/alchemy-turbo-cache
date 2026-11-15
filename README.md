@@ -55,7 +55,7 @@ Every team, retention interval and resource prefix is explicit. `main` points at
 
 The resource names are `${resourceNamePrefix}`, `${resourceNamePrefix}Foundation/${resourceNamePrefix}Bucket`, and `${resourceNamePrefix}Foundation/${resourceNamePrefix}Token-${team}`. Prefixes must be distinct within a Stack. Renaming a prefix or team changes resource identity; it does not rotate or migrate existing state. Retention starts at upload, reads do not extend it, and R2 lifecycle deletion is asynchronous.
 
-`readers` opts listed teams into a second, read-only credential. It defaults to `[]`; only entries also present in `teams` create credentials. Each enabled reader adds `${resourceNamePrefix}Foundation/${resourceNamePrefix}ReaderToken-${team}` with the same `retainStages` policy. Adding readers leaves the Worker, bucket and writer token identities unchanged. Existing deployments need one authorized Stack deployment to create the reader resources; no writer-token rotation is needed.
+`readers` opts listed teams into a second, read-only credential. It defaults to `[]`; every entry must also appear in `teams`, or cartridge construction fails before declaring resources. Each enabled reader adds `${resourceNamePrefix}Foundation/${resourceNamePrefix}ReaderToken-${team}` with the same `retainStages` policy. Adding readers leaves the Worker, bucket and writer token identities unchanged. Existing deployments need one authorized Stack deployment to create the reader resources; no writer-token rotation is needed.
 
 ## Hand off the token
 
