@@ -13,3 +13,5 @@ A team-isolated Turbo remote cache for Alchemy and Effect.
 - `main` must point at a module that default-exports the configured cartridge. Keep worker, foundation and token ids aligned with the token reader. Changing resource identity can replace retained resources.
 - `pnpm gate` runs check, test and build. The real-Turbo seam and workerd properties are required, not optional network tests. Tests must not deploy to Cloudflare.
 - Never publish to npm or deploy as part of this repo's gate. See `PROVENANCE.md` for credits.
+
+**Vitest inner loop (5.1+).** While iterating, run only what your edit can affect: `pnpm exec vitest run --changed` (uncommitted changes), `pnpm exec vitest run --changed origin/main` (everything on your branch), or `pnpm exec vitest run --since-last-run` (tests whose dependencies changed since they last ran, plus last run's failures; the record lives in `node_modules/.vite/vitest/`). Run the full suite before committing or shipping. CI and the gate always run everything; never add these flags to CI, hooks or the gate.
