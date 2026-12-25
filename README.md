@@ -12,7 +12,7 @@ Install from a reviewed Git commit, not the npm registry:
 pnpm add github:joelhooks/alchemy-turbo-cache#<reviewed-commit>
 ```
 
-The package builds its exports during installation. Use Node 24.18.0 or newer and pnpm 11.3.0. Your project supplies the Effect runtime. Pin `effect` and `@effect/platform-node` to the same 4.2.x patch (`~4.2.0` peers). We test against 4.2.0 and 4.2.2. Pin `alchemy` and `@alchemy.run/cloudflare` to exactly `2.0.0-beta.87`.
+The package builds its exports during installation. Use Node 24.18.0 or newer and pnpm 11.3.0. Your project supplies the Effect runtime. Pin `effect` and `@effect/platform-node` to the same 4.2.x patch (`~4.2.0` peers). We test against 4.2.0 and 4.2.2. Pin `alchemy` and `@alchemy.run/cloudflare` to the same version, either `2.0.0-beta.87` or `2.0.0-beta.88`. CI tests both. Clients older than beta.88 can't read a state store that beta.88 has upgraded, so move the project and its token reader together.
 
 Create `cache.ts`. The module must default-export the cartridge so Alchemy can load the same declaration inside the Worker runtime:
 

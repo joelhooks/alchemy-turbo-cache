@@ -18,7 +18,22 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 24.18.0
+          node-version: 24.22.3
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
+      - run: pnpm gate
+
+  alchemy-beta88:
+    runs-on: ubuntu-latest
+    env:
+      TURBO_CONCURRENCY: 2
+      VITEST_MAX_WORKERS: 2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm add -D alchemy@2.0.0-beta.88 @alchemy.run/cloudflare@2.0.0-beta.88 @alchemy.run/test@2.0.0-beta.88
       - run: pnpm gate
